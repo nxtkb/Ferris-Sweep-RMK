@@ -219,6 +219,8 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
         trace!("Got message from peripheral: {:?}", split_message);
         match split_message {
             #[cfg(feature="nx_update")]
+            SplitMessage::NxReply(id) if id[14..] == [0, 0] => super::reconnect::received(),
+            #[cfg(feature="nx_update")]
             SplitMessage::NxReply(id) => super::update::ANSWER.signal(id),
             SplitMessage::SleepState(asleep) => {
                 if !asleep {

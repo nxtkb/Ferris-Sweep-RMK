@@ -9,6 +9,8 @@ use postcard::experimental::max_size::MaxSize;
 use rmk_types::connection::ConnectionStatus;
 use trouble_host::prelude::*;
 
+#[cfg(feature = "nx_update")]
+use crate::split::reconnect::{self, Stage};
 use super::{GattSplitMessage, SplitMessage};
 use crate::ble_stack::ExtAdvCmds;
 use crate::ble_stack::adv::{Adv, advertise};
@@ -18,7 +20,7 @@ use crate::event::{CentralConnectedEvent, KeyboardEvent, SubscribableEvent, publ
 use crate::split::driver::{SplitDriverError, SplitReader, SplitWriter};
 use crate::split::peripheral::SplitPeripheral;
 use crate::state::update_status;
-#[cfg(feature = "storage")]
+#[cfg(all(feature = "storage", not(feature = "nx_update")))]
 use crate::storage::schema::PeerAddress;
 
 /// Gatt service used in split peripheral to send split message to central
@@ -27,15 +29,26 @@ pub(crate) struct SplitBleService {
     #[characteristic(uuid = "0e6313e3-bd0b-45c2-8d2e-37a2e8128bc3", read, notify, indicate)]
     pub(crate) message_to_central: GattSplitMessage,
 
-    #[characteristic(uuid = "4b3514fb-cae4-4d38-a097-3a2a3d1c3b9c", write_without_response, read, notify)]
+    #[characteristic(
+        uuid = "4b3514fb-cae4-4d38-a097-3a2a3d1c3b9c",
+        write_without_response,
+        read,
+        notify
+    )]
     pub(crate) message_to_peripheral: GattSplitMessage,
 
     #[cfg(feature = "custom_message")]
     #[characteristic(uuid = "5f2a7c14-9b3e-4a51-8d76-2c1e4b8a6f03", read, notify)]
-    pub(crate) custom_to_central: heapless::Vec<u8, { crate::custom_message::CustomMessage::POSTCARD_MAX_SIZE }>,
+    pub(crate) custom_to_central:
+        heapless::Vec<u8, { crate::custom_message::CustomMessage::POSTCARD_MAX_SIZE }>,
     #[cfg(feature = "custom_message")]
-    #[characteristic(uuid = "5f2a7c15-9b3e-4a51-8d76-2c1e4b8a6f03", write_without_response, read)]
-    pub(crate) custom_to_peripheral: heapless::Vec<u8, { crate::custom_message::CustomMessage::POSTCARD_MAX_SIZE }>,
+    #[characteristic(
+        uuid = "5f2a7c15-9b3e-4a51-8d76-2c1e4b8a6f03",
+        write_without_response,
+        read
+    )]
+    pub(crate) custom_to_peripheral:
+        heapless::Vec<u8, { crate::custom_message::CustomMessage::POSTCARD_MAX_SIZE }>,
 }
 
 /// Gatt server in split peripheral
@@ -49,13 +62,17 @@ pub(crate) struct BleSplitPeripheralDriver<'stack, 'server, 'c, P: PacketPool> {
     message_to_peripheral: Characteristic<GattSplitMessage>,
     message_to_central: Characteristic<GattSplitMessage>,
     #[cfg(feature = "custom_message")]
-    custom_to_peripheral:
-        Characteristic<heapless::Vec<u8, { crate::custom_message::CustomMessage::POSTCARD_MAX_SIZE }>>,
+    custom_to_peripheral: Characteristic<
+        heapless::Vec<u8, { crate::custom_message::CustomMessage::POSTCARD_MAX_SIZE }>,
+    >,
     conn: &'c GattConnection<'stack, 'server, P>,
 }
 
 impl<'stack, 'server, 'c, P: PacketPool> BleSplitPeripheralDriver<'stack, 'server, 'c, P> {
-    pub(crate) fn new(server: &'server BleSplitPeripheralServer, conn: &'c GattConnection<'stack, 'server, P>) -> Self {
+    pub(crate) fn new(
+        server: &'server BleSplitPeripheralServer,
+        conn: &'c GattConnection<'stack, 'server, P>,
+    ) -> Self {
         Self {
             message_to_central: server.service.message_to_central.clone(),
             message_to_peripheral: server.service.message_to_peripheral.clone(),
@@ -66,7 +83,9 @@ impl<'stack, 'server, 'c, P: PacketPool> BleSplitPeripheralDriver<'stack, 'serve
     }
 }
 
-impl<'stack, 'server, 'c, P: PacketPool> SplitReader for BleSplitPeripheralDriver<'stack, 'server, 'c, P> {
+impl<'stack, 'server, 'c, P: PacketPool> SplitReader
+    for BleSplitPeripheralDriver<'stack, 'server, 'c, P>
+{
     async fn read(&mut self) -> Result<SplitMessage, SplitDriverError> {
         let message = loop {
             match self.conn.next().await {
@@ -92,7 +111,9 @@ impl<'stack, 'server, 'c, P: PacketPool> SplitReader for BleSplitPeripheralDrive
                                         trace!("Message from central: {:?}", message);
                                         break message;
                                     }
-                                    Err(e) => error!("Postcard deserialize split message error: {}", e),
+                                    Err(e) => {
+                                        error!("Postcard deserialize split message error: {}", e)
+                                    }
                                 }
                             } else if cfg!(feature = "custom_message") && {
                                 #[cfg(feature = "custom_message")]
@@ -107,15 +128,19 @@ impl<'stack, 'server, 'c, P: PacketPool> SplitReader for BleSplitPeripheralDrive
                                 // Not a `SplitMessage`, so the read goes on.
                                 // A peripheral has nowhere to forward to.
                                 #[cfg(feature = "custom_message")]
-                                event.with_data(|_, data| match postcard::from_bytes::<CustomMessage>(data) {
-                                    // An end of the chain: it delivers what names it and
-                                    // has nowhere to relay the rest to.
-                                    Ok(message) => {
-                                        if message.target == CustomMessageTarget::Peripherals {
-                                            publish_event(message);
+                                event.with_data(|_, data| {
+                                    match postcard::from_bytes::<CustomMessage>(data) {
+                                        // An end of the chain: it delivers what names it and
+                                        // has nowhere to relay the rest to.
+                                        Ok(message) => {
+                                            if message.target == CustomMessageTarget::Peripherals {
+                                                publish_event(message);
+                                            }
+                                        }
+                                        Err(_) => {
+                                            warn!("[split] undecodable custom message dropped")
                                         }
                                     }
-                                    Err(_) => warn!("[split] undecodable custom message dropped"),
                                 });
                             } else {
                                 info!("Gatt write other event: {:?}", event.handle());
@@ -160,14 +185,23 @@ impl<'stack, 'server, 'c, P: PacketPool> SplitReader for BleSplitPeripheralDrive
     }
 }
 
-impl<'stack, 'server, 'c, P: PacketPool> SplitWriter for BleSplitPeripheralDriver<'stack, 'server, 'c, P> {
+impl<'stack, 'server, 'c, P: PacketPool> SplitWriter
+    for BleSplitPeripheralDriver<'stack, 'server, 'c, P>
+{
     async fn write(&mut self, message: &SplitMessage) -> Result<usize, SplitDriverError> {
         let gatt_msg = GattSplitMessage::try_from(message)?;
         debug!("Writing split message to central: {:?}", message);
-        self.message_to_central
-            .notify(self.conn, &gatt_msg, true)
-            .await
-            .map_err(|e| {
+        let notify = self.message_to_central.notify(self.conn, &gatt_msg, true);
+        #[cfg(feature = "nx_update")]
+        let result = embassy_time::with_timeout(Duration::from_secs(3), notify).await.map_err(|_| {
+            reconnect::mark(Stage::Stalled);
+            SplitDriverError::Disconnected
+        })?;
+        #[cfg(not(feature = "nx_update"))]
+        let result = notify.await;
+        result.map_err(|e| {
+                #[cfg(feature = "nx_update")]
+                reconnect::mark(Stage::WriteError);
                 error!("BLE notify error: {:?}", e);
                 SplitDriverError::BleError(1)
             })?;
@@ -186,7 +220,10 @@ async fn init_subrating_host_feature<C: Controller + ControllerCmdSync<LeSetHost
 ) {
     let cmd = LeSetHostFeature::new(bt_hci::param::LeHostFeature::CONN_SUBRATING, true);
     if let Err(e) = stack.command(cmd).await {
-        error!("[split_peri] error setting subrating host feature flag: {:?}", e);
+        error!(
+            "[split_peri] error setting subrating host feature flag: {:?}",
+            e
+        );
     }
 }
 
@@ -211,42 +248,115 @@ pub async fn initialize_nrf_ble_split_peripheral_and_run<
     let mut peripheral = stack.peripheral();
     let runner = stack.runner();
 
+    #[cfg(not(feature = "nx_update"))]
     // First, read central address from storage
-    let mut central_addr = match crate::storage::read(crate::storage::schema::StorageKey::PeerAddress(0)).await {
-        Ok(Some(crate::storage::schema::StorageValue::PeerAddress(a))) if a.is_valid => Some(a.address),
-        _ => None,
-    };
+    let mut central_addr =
+        match crate::storage::read(crate::storage::schema::StorageKey::PeerAddress(0)).await {
+            Ok(Some(crate::storage::schema::StorageValue::PeerAddress(a))) if a.is_valid => {
+                Some(a.address)
+            }
+            _ => None,
+        };
 
     let peri_task = async {
         // Set subrating host support before any advertising/connecting
         #[cfg(feature = "subrating")]
         init_subrating_host_feature(stack).await;
 
+        // Keep the BLE runner alive while an unprovisioned board waits for USB.
+        #[cfg(feature = "nx_update")]
+        let central_addr = Some(crate::split::update::fixed_address(0).await);
         let server = BleSplitPeripheralServer::new_default("rmk").unwrap();
+        let mut idle_retry = false;
         loop {
             update_status(|c| *c = ConnectionStatus::new());
+            #[cfg(feature = "nx_update")]
+            crate::split::update::verified(false);
             publish_event(CentralConnectedEvent { connected: false });
-            crate::sleep::local_sleep(false);
-            match split_peripheral_advertise(id, central_addr, &mut peripheral, &server).await {
+            idle_retry = crate::sleep::local_sleep(idle_retry);
+            #[cfg(feature = "nx_update")]
+            reconnect::mark(Stage::Attempt);
+            let result = {
+                let advertising = split_peripheral_advertise(id, central_addr, &mut peripheral, &server, idle_retry);
+                if idle_retry {
+                    use embassy_futures::select::{Either, select};
+                    match select(advertising, wait_for_activity()).await {
+                        Either::First(result) => result,
+                        Either::Second(()) => {
+                            idle_retry = false;
+                            // Dropping the advertiser asks the runner to stop it.
+                            Timer::after_millis(100).await;
+                            continue;
+                        }
+                    }
+                } else {
+                    advertising.await
+                }
+            };
+            match result {
                 Ok(conn) => {
+                    idle_retry = false;
+                    crate::sleep::local_sleep(false);
+                    let mut driver = BleSplitPeripheralDriver::new(&server, &conn);
+                    #[cfg(feature = "nx_update")]
+                    {
+                        use crate::split::update;
+                        reconnect::mark(Stage::Radio);
+                        if Some(conn.raw().peer_address().addr.into_inner()) != central_addr {
+                            reconnect::mark(Stage::HandshakeError);
+                            continue;
+                        }
+                        reconnect::mark(Stage::Identity);
+                        let hello = async {
+                            match driver.read().await {
+                                Ok(SplitMessage::NxIdentity(peer))
+                                    if peer == update::expected(0) =>
+                                {
+                                    driver
+                                        .write(&SplitMessage::NxIdentity(update::identity(1)))
+                                        .await
+                                        .is_ok()
+                                }
+                                _ => false,
+                            }
+                        };
+                        if embassy_time::with_timeout(Duration::from_secs(8), hello).await
+                            != Ok(true)
+                        {
+                            reconnect::finish(false);
+                            continue;
+                        }
+                        reconnect::start();
+                        update::verified(true);
+                    }
                     info!("Connected to the central");
                     publish_event(CentralConnectedEvent { connected: true });
-                    let mut peripheral = SplitPeripheral::new(BleSplitPeripheralDriver::new(&server, &conn));
+                    let mut peripheral = SplitPeripheral::new(driver);
+                    #[cfg(not(feature = "nx_update"))]
                     let new_addr = conn.raw().peer_address().addr.into_inner();
+                    #[cfg(not(feature = "nx_update"))]
                     if central_addr != Some(new_addr) {
                         info!("Saving central address to storage");
                         // RAM only follows flash here: a peer we cannot persist must be
                         // rediscovered after a reboot rather than silently trusted.
-                        if crate::storage::store(crate::storage::schema::StorageItem::PeerAddress(PeerAddress::new(
-                            0, true, new_addr,
-                        )))
+                        if crate::storage::store(crate::storage::schema::StorageItem::PeerAddress(
+                            PeerAddress::new(0, true, new_addr),
+                        ))
                         .await
                         .is_ok()
                         {
                             central_addr = Some(new_addr);
                         }
                     }
-                    #[cfg(not(feature = "custom_message"))]
+                    #[cfg(all(not(feature = "custom_message"), feature = "nx_update"))]
+                    {
+                        embassy_futures::select::select(
+                            peripheral.run(),
+                            reconnect::supervise(false, || conn.raw().is_connected()),
+                        ).await;
+                        reconnect::finish(true);
+                    }
+                    #[cfg(all(not(feature = "custom_message"), not(feature = "nx_update")))]
                     peripheral.run().await;
                     #[cfg(feature = "custom_message")]
                     select(peripheral.run(), {
@@ -260,21 +370,16 @@ pub async fn initialize_nrf_ble_split_peripheral_and_run<
                     info!("Disconnected from the central");
                 }
                 Err(BleHostError::BleHost(Error::Timeout)) => {
-                    // Timeout, wait new keys to continue
+                    // A timed wake must also work when only the central has restarted.
+                    #[cfg(feature = "nx_update")]
+                    reconnect::mark(Stage::Timeout);
                     error!("Connect to central timeout");
-                    crate::sleep::POWER_CHANGE.reset();
-                    if crate::sleep::local_sleep(true) {
-                        let mut sub = KeyboardEvent::subscriber();
-                        sub.clear();
-                        let _ = embassy_futures::select::select(
-                            sub.next_message_pure(), crate::sleep::POWER_CHANGE.wait()
-                        ).await;
-                    } else {
-                        Timer::after_millis(500).await;
-                    }
+                    idle_retry = wait_before_advertising().await;
                     continue;
                 }
                 Err(e) => {
+                    #[cfg(feature = "nx_update")]
+                    reconnect::mark(Stage::RadioError);
                     error!("Advertise error: {:?}", e);
                     Timer::after_millis(500).await;
                     continue;
@@ -290,6 +395,24 @@ pub async fn initialize_nrf_ble_split_peripheral_and_run<
     .await;
 }
 
+// true selects a slower broadcast. Key or USB wake restores the fast window.
+async fn wait_before_advertising() -> bool {
+    crate::sleep::POWER_CHANGE.reset();
+    if !crate::sleep::local_sleep(true) {
+        Timer::after_millis(250).await;
+        return false;
+    }
+    embassy_time::with_timeout(Duration::from_secs(6), wait_for_activity()).await.is_err()
+}
+
+async fn wait_for_activity() {
+    let mut sub = KeyboardEvent::subscriber();
+    sub.clear();
+    let _ = embassy_futures::select::select(
+        sub.next_message_pure(), crate::sleep::POWER_CHANGE.wait(),
+    ).await;
+}
+
 /// Reconnect to the saved central, falling back to seeking any central when it
 /// does not answer.
 async fn split_peripheral_advertise<'a, 'b, C: Controller + ExtAdvCmds>(
@@ -297,14 +420,32 @@ async fn split_peripheral_advertise<'a, 'b, C: Controller + ExtAdvCmds>(
     central_addr: Option<[u8; 6]>,
     peripheral: &mut Peripheral<'a, C, DefaultPacketPool>,
     server: &'b BleSplitPeripheralServer<'_>,
+    idle_retry: bool,
 ) -> Result<GattConnection<'a, 'b, DefaultPacketPool>, BleHostError<C::Error>> {
-    if let Some(addr) = central_addr {
+    if !idle_retry && let Some(addr) = central_addr {
         let directed = Adv::Directed(Address::random(addr));
-        match advertise(peripheral, &server.server, directed, None, Duration::from_secs(10)).await {
+        match advertise(
+            peripheral,
+            &server.server,
+            directed,
+            None,
+            Duration::from_secs(10),
+        )
+        .await
+        {
             Err(BleHostError::BleHost(Error::Timeout)) => warn!("[adv] Try update central_addr"),
             result => return result,
         }
     }
     let seeking = Adv::SplitPeripheral { id: id as u8 };
-    advertise(peripheral, &server.server, seeking, None, Duration::from_secs(300)).await
+    advertise(
+        peripheral,
+        &server.server,
+        seeking,
+        None,
+        // An idle broadcast spans a complete central retry cycle, so the
+        // two timers cannot repeatedly miss each other by staying in phase.
+        Duration::from_secs(if idle_retry { 10 } else { 50 }),
+    )
+    .await
 }

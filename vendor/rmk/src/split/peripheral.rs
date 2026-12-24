@@ -125,6 +125,9 @@ impl<S: SplitWriter + SplitReader> SplitPeripheral<S> {
                     Ok(split_message) => match split_message {
                         #[cfg(feature="nx_update")]
                         SplitMessage::NxQuery(boot, expected) => {
+                            if !boot && expected == super::reconnect::PING {
+                                super::reconnect::received();
+                            }
                             let mut id = super::update::local(1);
                             id[14..].copy_from_slice(&expected[14..]);
                             if (!boot || expected == id) && self.split_driver.write(&SplitMessage::NxReply(id)).await.is_ok() && boot {
@@ -277,7 +280,9 @@ impl<S: SplitWriter + SplitReader> SplitPeripheral<S> {
                 },
                 Either::Second(e) => {
                     debug!("Writing split message {:?} to central", e);
-                    self.split_driver.write(&e).await.ok();
+                    if self.split_driver.write(&e).await.is_err() && cfg!(feature = "nx_update") {
+                        break;
+                    }
                 }
             }
         }

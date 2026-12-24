@@ -105,6 +105,9 @@ impl<'a> RynkService<'a> {
             _ if cmd.raw() == 0x584a => msg.decode_request::<()>()
                 .and_then(|_| config_stamp::snapshot(&self.ctx))
                 .and_then(|stamp| msg.encode_response(&stamp)),
+            #[cfg(feature = "nx_update")]
+            _ if cmd.raw() == 0x584b => msg.decode_request::<()>()
+                .and_then(|_| msg.encode_response(&crate::split::update::binding_status())),
             _ if cmd.raw() == 0x5847 => msg.decode_request::<()>()
                 .and_then(|_| msg.encode_response(&NXTKB_DEVICE_INFO)),
             _ if self.requires_unlock(cmd) && !locker.is_unlocked() => Err(RynkError::Locked),
@@ -710,9 +713,10 @@ mod tests {
 
 // Product, routing, hardware flags, pad, display, knobs + matrix switches,
 // display size LE, USB/BLE extensions, mouse layer, build version, reserved.
+const NX_BINDING: u8 = if cfg!(feature="nx_update") {16} else {0};
 const NXTKB_DEVICE_INFO: [u8; 24] = [
     b'N', b'X', b'D', b'1', 1, 1, 7, 0, 0, 0, 255, 255,
-    0, 0, 0, 0, 4, 4, 255, 0, 0, NX_BUILD, cfg!(feature="nx_update") as u8, 1,
+    0, 0, 0, 0, 4 | NX_BINDING, 4 | NX_BINDING, 255, 0, 0, NX_BUILD, cfg!(feature="nx_update") as u8, 1,
 ];
 
 #[cfg(feature="nx_update")]

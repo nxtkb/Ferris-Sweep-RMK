@@ -51,7 +51,10 @@ impl Adv<'_> {
                 AdStructure::Flags(BR_EDR_NOT_SUPPORTED),
                 AdStructure::ManufacturerSpecificData {
                     company_identifier: RMK_ADV_COMPANY_ID,
+                    #[cfg(not(feature="nx_update"))]
                     payload: &[SPLIT_PERIPHERAL, id],
+                    #[cfg(feature="nx_update")]
+                    payload: &[SPLIT_PERIPHERAL,id,1,1],
                 },
             ],
             Self::DongleSeeking => &[
@@ -98,6 +101,8 @@ impl Adv<'_> {
     fn params(&self) -> AdvertisementParameters {
         let interval = match self {
             Self::Host { fast: false, .. } => Duration::from_millis(200),
+            #[cfg(feature = "nx_update")]
+            Self::SplitPeripheral { .. } if crate::state::current_sleep_state() => Duration::from_millis(135),
             _ => Duration::from_millis(50),
         };
         AdvertisementParameters {

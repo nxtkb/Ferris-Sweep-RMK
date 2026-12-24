@@ -122,7 +122,18 @@ impl<
             if self.rescan_needed {
                 self.rescan_needed = false;
             } else {
-                self.wait_for_key().await;
+                // Keep the diagnostic build's fallback for a missed pin wakeup.
+                #[cfg(feature = "nx_update")]
+                let fallback = crate::split::update::image_marker()[7] == 0;
+                #[cfg(not(feature = "nx_update"))]
+                let fallback = false;
+                if fallback {
+                    let _ = embassy_time::with_timeout(
+                        embassy_time::Duration::from_millis(32), self.wait_for_key()
+                    ).await;
+                } else {
+                    self.wait_for_key().await;
+                }
                 embassy_futures::yield_now().await;
                 continue;
             }
