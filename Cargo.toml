@@ -18,7 +18,7 @@ test = false
 bench = false
 
 [dependencies]
-rmk = { path = "vendor/rmk", default-features = false, features = ["storage", "nrf52840_ble", "split", "async_matrix", "watchdog", "defmt", "adafruit_bl", "use_1m_phy", "rynk"] }
+rmk = { path = "vendor/rmk", default-features = false, features = ["storage", "nrf52840_ble", "split", "nx_update", "async_matrix", "watchdog", "defmt", "adafruit_bl", "use_1m_phy", "rynk", "ext_adv"] }
 cortex-m = "0.7.7"
 cortex-m-rt = "0.7.5"
 defmt = "1"

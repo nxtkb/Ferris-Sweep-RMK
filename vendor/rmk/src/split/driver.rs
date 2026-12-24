@@ -139,7 +139,7 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
         let mut wpm_sub = crate::event::WpmUpdateEvent::subscriber();
         #[cfg(feature = "display")]
         let mut modifier_sub = crate::event::ModifierEvent::subscriber();
-        let mut sleep_sub = crate::event::SleepStateEvent::subscriber();
+        crate::sleep::IDLE_CHANGE.reset();
         #[cfg(feature = "dfu_split")]
         let mut dfu_sub = DfuCmdEvent::subscriber();
 
@@ -147,7 +147,7 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
         for message in [
             SplitMessage::ConnectionStatus(crate::state::current_connection_status()),
             SplitMessage::KeyboardIndicator(crate::state::current_led_indicator().into_bits()),
-            SplitMessage::SleepState(crate::state::current_sleep_state()),
+            SplitMessage::SleepState(crate::sleep::idle()),
         ] {
             if self.send(&message).await.is_err() {
                 return;
@@ -161,6 +161,7 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
             // Use select_biased_with_feature to handle feature-gated subscriber arms
             let next_event_to_peri = async {
                 crate::select_biased_with_feature! {
+                    with_feature("nx_update"): command = super::update::outgoing().fuse() => command,
                     e = indicator_sub.next_event().fuse() => SplitMessage::KeyboardIndicator(e.0.into_bits()),
                     e = layer_sub.next_event().fuse() => SplitMessage::Layer(e.0),
                     e = connection_sub.next_event().fuse() => SplitMessage::ConnectionStatus(e.0),
@@ -173,7 +174,7 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
                         }
                         SplitMessage::ClearPeer
                     },
-                    e = sleep_sub.next_event().fuse() => SplitMessage::SleepState(e.0),
+                    idle = crate::sleep::IDLE_CHANGE.wait().fuse() => SplitMessage::SleepState(idle),
                     with_feature("display"): e = wpm_sub.next_event().fuse() => SplitMessage::Wpm(e.0),
                     with_feature("display"): e = modifier_sub.next_event().fuse() => SplitMessage::Modifier(e.modifier.into_bits()),
                 }
@@ -217,6 +218,14 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
     async fn process_peripheral_message(&self, split_message: SplitMessage) {
         trace!("Got message from peripheral: {:?}", split_message);
         match split_message {
+            #[cfg(feature="nx_update")]
+            SplitMessage::NxReply(id) => super::update::ANSWER.signal(id),
+            SplitMessage::SleepState(asleep) => {
+                if !asleep {
+                    crate::sleep::report_activity();
+                }
+                crate::sleep::LINK_CHANGE.signal(asleep && crate::sleep::idle());
+            }
             SplitMessage::Key(e) => match e.source {
                 KeyboardEventSource::Key(key_pos) => {
                     // Verify the row/col

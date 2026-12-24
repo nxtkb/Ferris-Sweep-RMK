@@ -130,7 +130,7 @@ fn expand_bind_interrupt_for_split_peripheral(
 
     let dfu_enabled = cfg!(feature = "_dfu");
     let usb_log_enabled = is_feature_enabled(rmk_features, "usb_log");
-    let usb_enabled = dfu_enabled || usb_log_enabled;
+    let usb_enabled = dfu_enabled || usb_log_enabled || is_feature_enabled(rmk_features,"nx_update");
     let BoardConfig::Split(split_config) = &hardware.board else {
         unreachable!("Expected split configuration");
     };
@@ -351,7 +351,7 @@ fn expand_split_peripheral(
 
     // True exactly when the flash init defines `state_partition`/`dfu_partition`.
     let dfu_enabled = cfg!(feature = "_dfu");
-    let usb_enabled = dfu_enabled || is_feature_enabled(rmk_features, "usb_log");
+    let usb_enabled = dfu_enabled || is_feature_enabled(rmk_features, "usb_log") || is_feature_enabled(rmk_features,"nx_update");
 
     let imports = expand_custom_imports(&item_mod);
     let mut chip_init = expand_chip_init(hardware, Some(id), &item_mod);

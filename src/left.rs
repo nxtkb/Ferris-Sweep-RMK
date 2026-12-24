@@ -15,3 +15,6 @@ mod keyboard {
         crate::actions::Controls::default()
     }
 }
+
+#[unsafe(no_mangle)]
+static NXRM_IMAGE: [u8; 12] = rmk::split::update::marker(0);

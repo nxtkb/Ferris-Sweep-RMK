@@ -54,7 +54,7 @@ def translate(binding, layer):
         return f"User{args[1]}" if args[0] == "BT_SEL" else "User7"
     return {
         "out": "User8", "bootloader": "No" if layer == 2 else "Bootloader",
-        "default_report": "User15", "studio_unlock": "No", "soft_off": "User16",
+        "default_report": "User15", "studio_unlock": "No", "soft_off": "No",
     }[kind]
 
 

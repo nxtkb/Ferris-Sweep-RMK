@@ -2,8 +2,8 @@
 # Copyright (c) 2022 The ZMK Contributors
 # SPDX-License-Identifier: MIT
 [keyboard]
-name = "Ferris Sweep RMK"
-product_name = "Ferris Sweep RMK"
+name = "Sweep RMK"
+product_name = "Sweep RMK"
 manufacturer = "NXTKB"
 vendor_id = 0x1d50
 product_id = 0x615e
@@ -11,6 +11,7 @@ serial_number = "ferris-sweep-rmk"
 chip = "nrf52840"
 
 [ble]
+max_connections = 3
 enabled = true
 use_2m_phy = false
 
@@ -106,7 +107,7 @@ Quote             RightBracket    WM(RightBracket, LShift) WM(Kc0, LShift)  Boot
 keys = """
 F1  F2   F3   F4   User0   User2  User8           TG(1)   AudioMute     MediaPrevTrack
 F5  F6   F7   F8   User1   User3  BrightnessUp    No      AudioVolUp    MediaPlayPause
-F9  F10  F11  F12  User7   User4  BrightnessDown  User16  AudioVolDown  MediaNextTrack
+F9  F10  F11  F12  User7   User4  BrightnessDown  No      AudioVolDown  MediaNextTrack
               _    _       _      _
 """
 

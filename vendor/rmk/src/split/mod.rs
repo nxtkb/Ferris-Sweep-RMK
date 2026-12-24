@@ -9,6 +9,8 @@ use crate::event::{BatteryStatusEvent, KeyboardEvent, PointingEvent};
 #[cfg(feature = "_ble")]
 pub mod ble;
 pub mod central;
+#[cfg(feature="nx_update")]
+pub mod update;
 #[cfg(feature = "dfu_split")]
 pub(crate) mod dfu;
 /// Common abstraction layer of split driver
@@ -103,6 +105,10 @@ pub(crate) enum SplitMessage {
     /// Central → Peripheral: request system reset.
     #[cfg(feature = "dfu_split")]
     SystemReset,
+    #[cfg(feature="nx_update")]
+    NxQuery(bool,[u8;16]),
+    #[cfg(feature="nx_update")]
+    NxReply([u8;16]),
 }
 
 // -----------------------------------------------------------------------

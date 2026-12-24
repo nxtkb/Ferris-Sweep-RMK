@@ -63,12 +63,25 @@ impl Keyboard<'_> {
         loop {
             // Wait for the next event, but wake up at the earliest pending deadline.
             // `with_deadline` polls the subscriber first, so a queued event is handled first.
-            let event = match self.next_deadline() {
+            let deadline = self.next_deadline();
+            let next = async { match deadline {
                 Some(deadline) => with_deadline(deadline, self.keyboard_event_subscriber.next_message_pure())
                     .await
                     .ok(),
                 None => Some(self.keyboard_event_subscriber.next_message_pure().await),
+            }};
+            #[cfg(feature="_ble")]
+            let event = match embassy_futures::select::select(crate::ble::host_os::CHANGE.wait(),next).await {
+                embassy_futures::select::Either::First(()) => {
+                    if crate::ble::host_os::target() < 6 {
+                        self.select_base(crate::ble::host_os::layer());
+                    }
+                    continue;
+                }
+                embassy_futures::select::Either::Second(event)=>event,
             };
+            #[cfg(not(feature="_ble"))]
+            let event=next.await;
             match event {
                 Some(event) => self.process_inner(event).await,
                 None => self.fire_expired().await,
@@ -310,6 +323,7 @@ impl<'a> Keyboard<'a> {
 
         // Capture the event time once per event and thread it through.
         let event_time = Instant::now();
+
 
         // Process key
         let key_action = &self.keymap.get_action_with_layer_cache(event);
@@ -1164,6 +1178,14 @@ impl<'a> Keyboard<'a> {
                 // Reactivate the layer after the key is released
                 if event.pressed {
                     self.keymap.deactivate_layer(layer_num);
+                }
+            }
+            // Existing Standard keymaps use TG(1) for the base shortcut.
+            #[cfg(feature = "_ble")]
+            Action::LayerToggle(1) if matches!(event.source, KeyboardEventSource::Key(p) if p.row == 0 && p.col == 7) => {
+                if !event.pressed {
+                    self.select_base(crate::ble::host_os::toggled_base(
+                        self.keymap.get_default_layer(), self.keymap.is_layer_active(1)));
                 }
             }
             Action::LayerToggle(layer_num) => {

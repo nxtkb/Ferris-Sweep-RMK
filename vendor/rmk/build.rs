@@ -14,6 +14,9 @@ fn main() {
     let mut features: Vec<String> = std::env::vars()
         .filter_map(|(key, _)| key.strip_prefix("CARGO_FEATURE_").map(str::to_lowercase))
         .collect();
+    // Extended advertising changes radio scheduling only, not the postcard
+    // schema. Keep v0.0.1 bonds, keymaps and the split peer across upgrades.
+    features.retain(|name| name != "ext_adv");
     features.sort();
     println!("cargo:rustc-env=RMK_FEATURES={}", features.join(","));
 }

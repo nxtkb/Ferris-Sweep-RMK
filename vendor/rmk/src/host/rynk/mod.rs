@@ -3,6 +3,7 @@
 //! `RynkService` dispatches requests against the keyboard state. Each connection
 //! owns its framing, authorization and topic subscriptions until disconnection.
 
+mod config_stamp;
 mod handlers;
 mod topics;
 
@@ -82,11 +83,46 @@ impl<'a> RynkService<'a> {
         tx: &mut W,
     ) -> Result<bool, W::Error> {
         let cmd = msg.header().cmd;
+        #[cfg(feature="nx_update")]
+        let mut ota = false;
         let result = match cmd {
+            #[cfg(feature="nx_update")]
+            _ if matches!(cmd.raw(),0x5848 | 0x5849) => {
+                use crate::split::update;
+                let boot = cmd.raw()==0x5849;
+                let result = match msg.decode_request::<[u8;16]>() {
+                    _ if boot && !locker.is_unlocked() => Err(RynkError::Locked),
+                    Ok(expected) if expected[2]==1 => update::remote(expected,boot).await,
+                    Ok(expected) if expected[2]==0 && (!boot || expected==update::local(0)) => {
+                        ota=boot;
+                        Ok(update::local(0))
+                    },
+                    _ => Err(RynkError::Invalid),
+                };
+                result.and_then(|id|msg.encode_response(&id))
+            }
             // Read-only NXTKB Device Info V1, via the existing Rynk USB and BLE session.
+            _ if cmd.raw() == 0x584a => msg.decode_request::<()>()
+                .and_then(|_| config_stamp::snapshot(&self.ctx))
+                .and_then(|stamp| msg.encode_response(&stamp)),
             _ if cmd.raw() == 0x5847 => msg.decode_request::<()>()
                 .and_then(|_| msg.encode_response(&NXTKB_DEVICE_INFO)),
             _ if self.requires_unlock(cmd) && !locker.is_unlocked() => Err(RynkError::Locked),
+            #[cfg(feature = "_ble")]
+            _ if cmd.raw() == 0x5846 => msg.decode_request::<[u8;2]>()
+                .and_then(crate::ble::host_os::command)
+                .and_then(|b|msg.encode_response(&b)),
+            #[cfg(feature = "_ble")]
+            _ if cmd.raw() == 0x5845 => msg.decode_request::<()>()
+                .and_then(|_| msg.encode_response(&crate::ble::routes::managed())),
+            #[cfg(feature = "_ble")]
+            _ if cmd.raw() == 0x5844 => msg.decode_request::<()>()
+                .and_then(|_| msg.encode_response(&crate::ble::routes::snapshot())),
+            #[cfg(feature = "_ble")]
+            _ if cmd.raw() == 0x5843 => msg
+                .decode_request::<[u8; 2]>()
+                .and_then(crate::ble::routes::route)
+                .and_then(|b| msg.encode_response(&b)),
             Cmd::GetVersion => serve::<command::GetVersion, _>(self, msg).await,
             Cmd::GetCapabilities => serve::<command::GetCapabilities, _>(self, msg).await,
             Cmd::Reboot => serve::<command::Reboot, _>(self, msg).await,
@@ -149,6 +185,8 @@ impl<'a> RynkService<'a> {
         match result {
             Ok(()) => {
                 tx.write_all(msg.frame()).await?;
+                #[cfg(feature="nx_update")]
+                if ota { crate::split::update::reboot(true).await; }
                 Ok(true)
             }
             Err(error) => {
@@ -674,5 +712,10 @@ mod tests {
 // display size LE, USB/BLE extensions, mouse layer, build version, reserved.
 const NXTKB_DEVICE_INFO: [u8; 24] = [
     b'N', b'X', b'D', b'1', 1, 1, 7, 0, 0, 0, 255, 255,
-    0, 0, 0, 0, 0, 0, 255, 0, 0, 1, 0, 0,
+    0, 0, 0, 0, 4, 4, 255, 0, 0, NX_BUILD, cfg!(feature="nx_update") as u8, 1,
 ];
+
+#[cfg(feature="nx_update")]
+const NX_BUILD:u8=crate::split::update::BUILD;
+#[cfg(not(feature="nx_update"))]
+const NX_BUILD:u8=2;
