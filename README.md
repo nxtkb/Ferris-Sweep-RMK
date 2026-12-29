@@ -1,83 +1,29 @@
 # Sweep RMK
 
-Standalone nRF52840 firmware for the 34-key, direct-pin Ferris Sweep.
-The left half is the USB/BLE host keyboard. The right half sends keys to the
-left over BLE. No dongle, display, encoder, or trackpad is required.
+**NXTKB · 34 keys · Split wireless keyboard**
 
-- Keymap: [nxtkb/zmk-config-4-ferris-sweep at cc8bf89](https://github.com/nxtkb/zmk-config-4-ferris-sweep/blob/cc8bf89a18a3b0067c535bec8b58d5a7d2214b19/config/cradio.keymap)
-- Pinout: `cradio` and the nice!nano v2 connector from [nxtkb/zmk at b66b8b4](https://github.com/nxtkb/zmk/tree/b66b8b4e07655d16c01d14bfa06e2f7f6c46025f).
-- RMK is pinned to development commit `6c44ea32eafb1774caa389846b1a4d64b6c32c87`.
+[固件下载 / Releases](https://github.com/nxtkb/Ferris-Sweep-RMK/releases) · [反馈 / Issues](https://github.com/nxtkb/Ferris-Sweep-RMK/issues) · [产品配置 / Product](product.json)
 
-## Flash and check
+每侧 17 键，左右手分体。可在 NXTKB App 中修改键位、管理连接和备份设置。
 
-1. Keep the original ZMK UF2 pair for rollback. Turn off any old dongle and other
-   unpaired RMK split keyboards near the bench while setting up this pair.
-2. With a USB data cable, double-tap reset on each board to open its UF2 drive.
-   Use `dist/Sweep RMK-right.uf2` on the right and
-   `dist/Sweep RMK-left.uf2` on the left.
-3. Keep the right half powered and connect the left to the computer via USB.
-   The halves pair automatically. Check the base keys, especially right-hand
-   `Y P H Backspace N Enter` and both thumbs on each side.
-4. Check hold-left-Tab (symbols), hold-right-Tab (navigation), and hold both
-   Tabs (functions). Also check `F` tap versus hold, and the mouse layer
-   (hold left Tab and press Space; exit with Q or P).
-5. With both halves on battery, unplug the left USB cable. In Bluetooth
-   settings pair **Sweep RMK**. Do not pair the right half directly.
-   Test a key from each half, then sleep/wake and reconnect.
+## 如何选择固件
 
-Both images are application-only, starting at `0x26000`. RMK settings use
-`0xE8000..0xEC000`, separate from the original nice!nano v2 ZMK settings
-partition. No settings-reset UF2 or bootloader update is needed for the
-initial test. Roll back by flashing the matching pair of original ZMK images.
+| 硬件版本 | 文件名前缀 |
+|---|---|
+| Standard | Sweep-RMK-Standard |
 
-## Behavior notes
+Use the Standard pair for the 34-key Sweep RMK.
 
-- Mac, Windows, numbers/navigation, symbols, functions, and mouse layers
-  keep the original layout. Hold-taps use 200 ms, permissive hold and the
-  150-ms quick-tap/prior-idle settings. Timing and mouse acceleration are
-  implemented by RMK, not byte-for-byte reproductions of ZMK's algorithms.
-- Five host BLE profiles, clear-current-profile, USB/BLE toggle, multimedia,
-  and brightness controls keep the original physical positions. LE 1M is
-  requested for the computer link.
-- Left Tab + G types battery percentages as `l=78 r=92` in a US-layout text
-  field, with `-` for an unavailable reading. Both halves also report battery
-  status through RMK's BLE battery service.
-- The original Studio unlock key is replaced by Rynk's unlock workflow. In a
-  [compatible Rynk client](https://rmk.rs/main/docs/features/rynk) start the unlock
-  operation and hold the same physical chord: both Tabs and K. Ordinary
-  typing does not require a client.
-- Both Tabs + comma is unassigned. User16 remains available for custom bindings.
-- Left Tab + B still opens the left bootloader. To enter the right bootloader,
-  double-tap its reset, or hold its physical Enter key while resetting
-  (Bootmagic). Right Tab + Enter is disabled so it cannot reboot the left half.
+在 NXTKB App 的「设备与备份」中先备份键位，再检查更新。手动刷写时，选择同一版本、相同前缀的 `-Left.uf2` 和 `-Right.uf2`，分别用于左手与右手。若下载页没有对应文件，请继续使用当前固件。旧版本仅适用于该版本说明中列出的硬件。
 
-## Build
+Back up your settings before updating. Use matching Left and Right files from the same release. Keep your current firmware if no matching pair is available.
 
-Use Rust with the `thumbv7em-none-eabihf` target and put `arm-none-eabi-gcc`
-on PATH. The packer and static port checker require Python 3.11 or later.
+## 反馈问题与建议
 
-```sh
-cargo build --release --locked --bins
-python3 tools/uf2.py target/thumbv7em-none-eabihf/release/ferris-sweep-left-rmk "dist/Sweep RMK-left.uf2"
-python3 tools/uf2.py target/thumbv7em-none-eabihf/release/ferris-sweep-right-rmk "dist/Sweep RMK-right.uf2"
-(cd dist && shasum -a 256 -c *.sha256)
-python3 tools/verify_port.py /path/to/cradio.keymap /path/to/cradio.dtsi /path/to/nice_nano/arduino_pro_micro_pins.dtsi
-```
+请在 Issues 中填写键盘版本、固件版本、连接方式、问题现象和复现步骤。新功能由 NXTKB 团队统一维护。
 
-## Standard 0.0.2 — NXTKB host profiles
+## Maintainers
 
-This build adds USB and five BLE slots with up to three simultaneous BLE links.
-Back up the keymap first. Update both halves as a matching pair. BT2–BT5
-now have independent local addresses and may need to be paired again.
-Do not erase storage as part of a routine upgrade.
+产品配置在 `product.json`。在本仓库运行 `sh build.sh` 可以单独构建本产品。需要有 NXTKB 私有固件仓库访问权限的 GitHub CLI 账号。构建产物留在私有 Actions，编译不会发布版本。配置文件的版本号代表构建目标，已发布版本以 Releases 为准。
 
-The left half implements the same routing, OS hint and default-layer protocol
-as Sweep Pro. A desktop NXTKB session identifies its own USB host or a unique
-BLE peer. GAP names provide additional hints. Unknown slots use macOS.
-Mac and iOS use L0, Windows, Linux and Android use L1. Both Tabs + I
-overrides the base for the current session. Standard stores slot hints and
-USB preference in RMK user slot 0x48, separately from bonds and keymaps.
-
-Run `sh tools/test-hosts.sh` to check routing and layer rules. Pass the path
-of a Sweep Pro checkout as the optional argument to also check that the
-vendored policy modules are identical.
+Run `sh build.sh` from a clean checkout of main to request a private build. Set `NXTKB_RMK` to a local private checkout for an offline build with an installed toolchain and dependency cache.

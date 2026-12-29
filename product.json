@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "product": "Sweep RMK",
+  "model": 1,
+  "version": "0.1.20",
+  "boards": [
+    {
+      "id": "ferris",
+      "pcb": 1,
+      "wiring": "Standard",
+      "trackpads": []
+    }
+  ]
+}
